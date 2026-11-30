@@ -2,6 +2,7 @@ import express from "express";
 import "dotenv/config";
 import { MongoClient, ObjectId } from "mongodb";
 import cors from "cors";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
 const app = express();
 app.use(cors());
@@ -38,18 +39,45 @@ app.use(async (req, res, next) => {
   }
 });
 
+//jwt middleware
+const verifyToken = async (req, res, next) => {
+  const authHeader = req.headers.authorization;
+
+  if (!authHeader) {
+    return res.status(401).send({ msg: "Unauthorized!" });
+  }
+
+  const token = authHeader.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).send({ msg: "Unauthorized!" });
+  }
+
+  const JWKS = createRemoteJWKSet(
+    new URL(`${process.env.CLIENT_URL}/api/auth/jwks`),
+  );
+
+  try {
+    const { payload } = await jwtVerify(token, JWKS);
+
+    next();
+  } catch (error) {
+    return res.status(500).send({ msg: "Server Error!" });
+  }
+};
+
 // ---------------- সব রাউটগুলো এখানে থাকবে ----------------
 app.get("/", (req, res) => {
   res.send("Hello World from PH..");
 });
 
-app.post("/groups", async (req, res) => {
+app.post("/groups", verifyToken, async (req, res) => {
   const data = req.body;
   const result = await groupCollection.insertOne(data);
   res.send(result);
 });
 
-app.get("/groups", async (req, res) => {
+app.get("/groups", verifyToken, async (req, res) => {
   try {
     const groups = await groupCollection
       .find()
@@ -63,7 +91,7 @@ app.get("/groups", async (req, res) => {
   }
 });
 
-app.get("/groups/:id", async (req, res) => {
+app.get("/groups/:id", verifyToken, async (req, res) => {
   try {
     const group = await groupCollection.findOne({
       _id: new ObjectId(req.params.id),
